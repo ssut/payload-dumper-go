@@ -1,0 +1,48 @@
+// Windows PE version resource for payload-dumper-go.
+// Build with windres -O coff -o rsrc_windows_amd64.syso winres/version.rc
+// Go automatically links rsrc_$GOOS_$GOARCH.syso files placed in the root package.
+
+#ifndef PDG_VER_MAJOR
+#define PDG_VER_MAJOR 2
+#endif
+#ifndef PDG_VER_MINOR
+#define PDG_VER_MINOR 1
+#endif
+#ifndef PDG_VER_PATCH
+#define PDG_VER_PATCH 0
+#endif
+#ifndef PDG_VER_BUILD
+#define PDG_VER_BUILD 0
+#endif
+#ifndef PDG_VERSION_STR
+#define PDG_VERSION_STR "2.1.0"
+#endif
+
+1 VERSIONINFO
+FILEVERSION    PDG_VER_MAJOR,PDG_VER_MINOR,PDG_VER_PATCH,PDG_VER_BUILD
+PRODUCTVERSION PDG_VER_MAJOR,PDG_VER_MINOR,PDG_VER_PATCH,PDG_VER_BUILD
+FILEFLAGSMASK  0x3fL
+FILEFLAGS      0x0L
+FILEOS         0x00010004L
+FILETYPE       0x1L
+FILESUBTYPE    0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "ssut"
+      VALUE "FileDescription", "payload-dumper-go"
+      VALUE "FileVersion", PDG_VERSION_STR
+      VALUE "InternalName", "payload-dumper-go"
+      VALUE "LegalCopyright", "Copyright (c) ssut"
+      VALUE "OriginalFilename", "payload-dumper-go.exe"
+      VALUE "ProductName", "payload-dumper-go"
+      VALUE "ProductVersion", PDG_VERSION_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
