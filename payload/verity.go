@@ -8,7 +8,6 @@ import (
 	"hash"
 	"io"
 	"log/slog"
-	"os"
 	"time"
 
 	"golang.org/x/sync/semaphore"
@@ -17,7 +16,7 @@ import (
 	"github.com/ssut/payload-dumper-go/internal/fec"
 )
 
-func writeHashTree(ctx context.Context, out *os.File, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, logger *slog.Logger) error {
+func writeHashTree(ctx context.Context, out outputFile, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, logger *slog.Logger) error {
 	treeExtent := part.GetHashTreeExtent()
 	dataExtent := part.GetHashTreeDataExtent()
 	if treeExtent == nil || dataExtent == nil {
@@ -136,7 +135,7 @@ type verityOptions struct {
 	progress    func(done, total int)
 }
 
-func writeVerity(ctx context.Context, out *os.File, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, opts verityOptions, logger *slog.Logger) (bool, error) {
+func writeVerity(ctx context.Context, out outputFile, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, opts verityOptions, logger *slog.Logger) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -160,7 +159,7 @@ func writeVerity(ctx context.Context, out *os.File, part *chromeos_update_engine
 	return false, writeFEC(ctx, out, part, blockSize, opts, logger)
 }
 
-func writeFEC(ctx context.Context, out *os.File, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, opts verityOptions, logger *slog.Logger) error {
+func writeFEC(ctx context.Context, out outputFile, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, opts verityOptions, logger *slog.Logger) error {
 	name := part.GetPartitionName()
 	fecExt := part.GetFecExtent()
 	dataExt := part.GetFecDataExtent()

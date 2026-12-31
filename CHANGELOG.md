@@ -1,5 +1,42 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Operation-level parallel scheduling across all partitions (`payload/scheduler.go`, `payload/dependencies.go`): a single large partition can now occupy every worker instead of being limited to one goroutine. Overlapping destination extents are ordered with a dependency DAG using transitive reduction, preserving `update_engine` manifest-order semantics.
+- Opt-in pure Go decompression variant (`CGO_ENABLED=0 go build -tags purego`) using `github.com/go-compressions/xz` and `github.com/klauspost/compress/zstd`. Intended for local developer builds only; CI and release artifacts remain on cgo.
+- Benchmark-only `-discard` flag and discard output implementation behind the `pdgbench` build tag (`go build -tags pdgbench`). Default builds contain no discard flag, option, or implementation.
+
+### Changed
+
+- `Extract` now schedules `init`, install operations and `finalize` for all partitions on one shared bounded worker pool instead of one goroutine per partition.
+- `runReplace` buffers compressed input with a 256 KiB `bufio.Reader` and reuses a pooled 1 MiB copy buffer for decompression and draining.
+- `go.mod`: Go 1.27.1; `golang.org/x/sys` v0.50.0; updated README with 2026 performance results.
+
+### Performance
+
+Measured on a 32-thread AMD Ryzen (Windows, Go 1.27, `GOAMD64=v3`) with a
+`-tags pdgbench` build and `-q -discard -c 32` on a large OTA payload
+(decompression throughput only, excluding FEC and final sha256 verification):
+
+| Build | Workers | Wall time |
+| --- | --- | --- |
+| cgo (default) | 4 | 45.36s |
+| cgo (default) | 8 | 22.65s |
+| cgo (default) | 16 | 12.55s |
+| cgo (default) | 32 | 8.08s |
+| cgo `GOAMD64=v4` (local build only) | 32 | 8.66s |
+| pure Go (developer build only) | 32 | 15.70s |
+| pure Go `GOAMD64=v4` (local build only) | 32 | 15.78s |
+
+Scaling from 4 to 32 workers is near-linear (5.6x), confirming large partitions now use all cores. Pure Go is ~1.94x slower than cgo (previously ~6x with `ulikunitz/xz`). `GOAMD64=v4` offers no gain on CPUs without AVX-512; `v3` remains recommended. Neither v4 nor pure Go is added to CI or releases.
+
+### Verified
+
+- `go test ./...`, `CGO_ENABLED=0 go test -tags purego ./...`, `go test -tags pdgbench ./...`, `CGO_ENABLED=0 go test -tags "pdgbench purego" ./...`, and `go test -race ./payload` all pass.
+- Full extraction output is bit-exact (sha256 per partition) against the pre-change baseline for both cgo and pure Go builds.
+
 ## [2.1.0] - 2026-09-23
 
 ### Added

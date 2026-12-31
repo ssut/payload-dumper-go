@@ -48,6 +48,7 @@ func Execute() int {
 	flag.BoolVar(&machineReadable, "machine-readable", false, "Machine-readable output format")
 	flag.BoolVar(&noVerify, "no-verify", false, "Skip source/output sha256 verification")
 	flag.BoolVar(&noFEC, "no-fec", false, "Skip dm-verity FEC generation - output will not match its sha256 and must not be flashed")
+	registerBenchFlags()
 	flag.Parse()
 
 	if flag.NArg() == 0 {
@@ -94,10 +95,15 @@ func Execute() int {
 	}
 
 	targetDirectory := outputDirectory
-	if targetDirectory == "" {
-		now := time.Now()
-		targetDirectory = fmt.Sprintf("extracted_%d%02d%02d_%02d%02d%02d",
-			now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second())
+	if !benchDiscardEnabled() {
+		if targetDirectory == "" {
+			now := time.Now()
+			targetDirectory = fmt.Sprintf("extracted_%d%02d%02d_%02d%02d%02d",
+				now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second())
+		}
+		if verbose {
+			fmt.Printf("Output directory: %s\n", targetDirectory)
+		}
 	}
 
 	if concurrency <= 0 {
@@ -123,6 +129,7 @@ func Execute() int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	ctx = withBenchDiscard(ctx, benchDiscardEnabled())
 
 	err = pl.Extract(ctx, payload.ExtractOptions{
 		OutputDir:   targetDirectory,
