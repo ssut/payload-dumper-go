@@ -1,17 +1,30 @@
 package payload
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/ssut/payload-dumper-go/chromeos_update_engine"
 	"github.com/ssut/payload-dumper-go/internal/bspatch"
 )
 
-const maxInMemoryOpBytes = int64(2) << 30
+const (
+	maxInMemoryOpBytes = int64(2) << 30
+	copyBufferSize     = 1 << 20
+	compressReadAhead  = 256 << 10
+)
+
+var copyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, copyBufferSize)
+		return &buf
+	},
+}
 
 type partitionExtractor struct {
 	p          *Payload
@@ -94,7 +107,7 @@ func (x *partitionExtractor) runReplace(op *chromeos_update_engine.InstallOperat
 		return err
 	}
 	h := sha256.New()
-	tee := io.TeeReader(x.blobSectionReader(op), h)
+	tee := bufio.NewReaderSize(io.TeeReader(x.blobSectionReader(op), h), compressReadAhead)
 	var rd io.ReadCloser
 	switch op.GetType() {
 	case chromeos_update_engine.InstallOperation_REPLACE:
@@ -106,16 +119,18 @@ func (x *partitionExtractor) runReplace(op *chromeos_update_engine.InstallOperat
 	case chromeos_update_engine.InstallOperation_ZSTD:
 		rd = newZstdReader(tee)
 	}
-	n, err := io.Copy(w, rd)
+	buf := copyBufPool.Get().(*[]byte)
+	n, err := io.CopyBuffer(w, rd, *buf)
 	rd.Close()
+	if err == nil {
+		_, err = io.CopyBuffer(io.Discard, tee, *buf)
+	}
+	copyBufPool.Put(buf)
 	if err != nil {
 		return fmt.Errorf("decompressing data: %w", err)
 	}
 	if n != expected {
 		return fmt.Errorf("wrote %d bytes, destination extents expect %d", n, expected)
-	}
-	if _, err := io.Copy(io.Discard, tee); err != nil {
-		return fmt.Errorf("draining operation data: %w", err)
 	}
 	var sum [32]byte
 	copy(sum[:], h.Sum(nil))
