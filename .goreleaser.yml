@@ -1,4 +1,7 @@
 version: 2
+before:
+  hooks:
+    - ./scripts/generate-winres.sh "{{ .Version }}"
 checksum:
   name_template: "{{ .ProjectName }}_sha256checksums.txt"
   algorithm: sha256
