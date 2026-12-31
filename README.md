@@ -8,7 +8,7 @@ An android OTA payload dumper written in Go.
 
 See how fast payload-dumper-go is: https://imgur.com/a/X6HKJT4. (MacBook Pro 16-inch 2019 i9-9750H, 16G)
 
-- Incredibly fast decompression. All decompression progresses are executed in parallel.
+- Incredibly fast decompression. Install operations are scheduled in parallel across all partitions, so even a single large partition uses every CPU core.
 - Incremental OTA (delta) payload support. Applied on top of the base images (`-old`), bit-exact output.
 - Regenerates the dm-verity metadata delta payloads omit (hash tree and FEC parity). No `avbtool` or `fec` tooling needed.
 - Verifies everything: operation data, source images, and final images (sha256). Fails loudly with a non-zero exit code.
@@ -17,7 +17,7 @@ See how fast payload-dumper-go is: https://imgur.com/a/X6HKJT4. (MacBook Pro 16-
 
 ### Cautions
 
-- There's just one dependency you need to install on your system: `xz`. (The reason I didn't use the pure Go implementation is written in the [Performance](#performance) section below.)
+- The default build links `liblzma` and `libzstd` via cgo (on Linux you need `liblzma-dev` to build from source). A pure Go variant exists for developers building locally with `CGO_ENABLED=0 go build -tags purego`; it is not part of CI or release artifacts — see [Performance](#performance) for the trade-off.
 - Working on a SSD is highly recommended for performance reasons, a HDD could be a bottle-neck.
 
 ### Limitations
@@ -83,6 +83,21 @@ Options:
   -no-verify             Skip sha256 verification
   -no-fec                Skip dm-verity FEC generation
 ```
+
+### Benchmark builds
+
+`-discard` is available only in a benchmark build (`go build -tags pdgbench`). It
+runs the full decompression pipeline but writes nothing to disk, automatically
+skips FEC generation and output hash verification, and is useful for measuring
+throughput on RAM disks. Output from such a build must not be used for flashing.
+
+```sh
+go build -tags pdgbench -o payload-dumper-go.bench .
+payload-dumper-go.bench -q -discard -c 32 payload.bin
+```
+
+`GOAMD64=v4` can be built locally for testing AVX-512 CPUs, but is not included in
+CI or release artifacts.
 
 ### Incremental (delta) OTA
 
@@ -199,7 +214,25 @@ vendor_kernel_boot (67 MB)  [===================================================
 go run *.go payload.bin  587.89s user 2428.69s system 248% cpu 20:12.19 total
 ```
 
-As you can see, the pure Go implementation is about 6~ times slower than the C implementation.
+As you can see, at the time the pure Go implementation was about 6~ times slower than the C implementation.
+
+### 2026 update
+
+That benchmark used `ulikunitz/xz` and `valyala/gozstd`. Install operations are now
+scheduled across all partitions, and the opt-in pure Go build uses
+`github.com/go-compressions/xz` with `github.com/klauspost/compress/zstd`. On a
+32-thread AMD Ryzen (Windows, Go 1.27, `GOAMD64=v3`), measured with a
+`-tags pdgbench` build and `-q -discard -c 32` on a large OTA payload:
+
+| Build | Wall time |
+| --- | --- |
+| cgo (default) | 8.08s |
+| pure Go (`CGO_ENABLED=0 -tags "pdgbench purego"`, developer build only) | 15.70s |
+
+The gap is now roughly 2x instead of 6x. Pure Go is kept as an opt-in developer
+build for debugging and static linking; release artifacts stay on cgo. `GOAMD64=v4`
+is likewise available for local builds only, and offers no gain on CPUs without
+AVX-512.
 
 ## Sources
 
