@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	xz "github.com/spencercw/go-xz"
-	"github.com/valyala/gozstd"
+	"github.com/klauspost/compress/zstd"
+	uxz "github.com/ulikunitz/xz"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/ssut/payload-dumper-go/chromeos_update_engine"
@@ -55,7 +55,10 @@ func bz2(t *testing.T, data []byte) []byte {
 func xzCompress(t *testing.T, data []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	w := xz.NewCompressionWriter(&buf)
+	w, err := uxz.NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := w.Write(data); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +66,16 @@ func xzCompress(t *testing.T, data []byte) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+func zstdCompress(t *testing.T, data []byte) []byte {
+	t.Helper()
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	return enc.EncodeAll(data, nil)
 }
 
 type opSpec struct {
@@ -203,7 +216,7 @@ func TestExtractFullPayload(t *testing.T) {
 			name:    "vendor",
 			newData: vendorNew,
 			ops: []opSpec{
-				{typ: chromeos_update_engine.InstallOperation_ZSTD, data: gozstd.Compress(nil, block('E')), dst: []*chromeos_update_engine.Extent{ext(0, 1)}},
+				{typ: chromeos_update_engine.InstallOperation_ZSTD, data: zstdCompress(t, block('E')), dst: []*chromeos_update_engine.Extent{ext(0, 1)}},
 			},
 		},
 	})
