@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"os"
 	"sync"
 
 	"github.com/ssut/payload-dumper-go/chromeos_update_engine"
@@ -29,7 +28,7 @@ var copyBufPool = sync.Pool{
 type partitionExtractor struct {
 	p          *Payload
 	name       string
-	out        *os.File
+	out        outputFile
 	src        *sourceImage
 	skipVerify bool
 }

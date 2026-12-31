@@ -47,7 +47,13 @@ func (p *Payload) Extract(ctx context.Context, opts ExtractOptions) error {
 	if err := checkSourceAvailable(selected, opts.SourceDir); err != nil {
 		return err
 	}
-	if opts.OutputDir != "" {
+	discard := benchDiscardRequested(ctx)
+	if discard {
+		// No bytes are retained, so FEC generation and output hash verification
+		// would only waste CPU and fail on zero-filled reads.
+		opts.NoFEC = true
+		opts.SkipVerify = true
+	} else if opts.OutputDir != "" {
 		if err := os.MkdirAll(opts.OutputDir, 0o755); err != nil {
 			return fmt.Errorf("payload: creating output directory: %w", err)
 		}
@@ -67,11 +73,15 @@ func (p *Payload) Extract(ctx context.Context, opts ExtractOptions) error {
 	graph := &taskGraph{}
 	states := make([]*partitionState, 0, len(selected))
 	for _, part := range selected {
+		outPath := ""
+		if !discard {
+			outPath = filepath.Join(opts.OutputDir, part.GetPartitionName()+".img")
+		}
 		st := &partitionState{
 			p:          p,
 			part:       part,
 			name:       part.GetPartitionName(),
-			outPath:    filepath.Join(opts.OutputDir, part.GetPartitionName()+".img"),
+			outPath:    outPath,
 			opts:       opts,
 			logger:     logger,
 			sem:        sem,
@@ -143,7 +153,7 @@ func (s *partitionState) report(completed int, done bool, phase string, phaseDon
 	})
 }
 
-func (s *partitionState) init(context.Context) error {
+func (s *partitionState) init(ctx context.Context) error {
 	s.started = time.Now()
 	s.logger.Info("extracting partition",
 		slog.String("partition", s.name),
@@ -163,17 +173,10 @@ func (s *partitionState) init(context.Context) error {
 		}
 	}
 
-	out, err := os.OpenFile(s.outPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+	out, err := openOutput(ctx, s.outPath, s.part.GetNewPartitionInfo().GetSize())
 	if err != nil {
 		src.Close()
-		return fmt.Errorf("payload: creating output file: %w", err)
-	}
-	if size := s.part.GetNewPartitionInfo().GetSize(); size > 0 {
-		if err = out.Truncate(int64(size)); err != nil {
-			out.Close()
-			src.Close()
-			return fmt.Errorf("payload: sizing output file to %d bytes: %w", size, err)
-		}
+		return err
 	}
 	if src != nil {
 		if err = copySourceFallthrough(out, src, s.part, s.p.blockSize, s.logger); err != nil {
@@ -219,9 +222,13 @@ func (s *partitionState) finalize(ctx context.Context) error {
 	if err = s.p.verifyOutput(s.x.out, s.part, s.opts.SkipVerify || fecSkipped, s.logger); err != nil {
 		return err
 	}
+	displayPath := s.outPath
+	if displayPath == "" {
+		displayPath = "(discard)"
+	}
 	s.logger.Info("partition extracted",
 		slog.String("partition", s.name),
-		slog.String("path", s.outPath),
+		slog.String("path", displayPath),
 		slog.Uint64("bytes", s.part.GetNewPartitionInfo().GetSize()),
 		slog.Duration("took", time.Since(s.started)),
 	)
@@ -247,6 +254,9 @@ func (s *partitionState) closeFiles() {
 
 func (s *partitionState) cleanup() {
 	s.closeFiles()
+	if s.outPath == "" {
+		return
+	}
 	if err := os.Remove(s.outPath); err == nil {
 		s.logger.Warn("removed incomplete output", slog.String("partition", s.name), slog.String("path", s.outPath))
 	}
@@ -306,7 +316,7 @@ func checkSourceAvailable(parts []*chromeos_update_engine.PartitionUpdate, sourc
 	return nil
 }
 
-func copySourceFallthrough(out *os.File, src *sourceImage, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, logger *slog.Logger) error {
+func copySourceFallthrough(out outputFile, src *sourceImage, part *chromeos_update_engine.PartitionUpdate, blockSize uint64, logger *slog.Logger) error {
 	newSize := int64(part.GetNewPartitionInfo().GetSize())
 	if newSize <= 0 {
 		return nil
@@ -347,7 +357,7 @@ func copySourceFallthrough(out *os.File, src *sourceImage, part *chromeos_update
 	return nil
 }
 
-func (p *Payload) verifyOutput(out *os.File, part *chromeos_update_engine.PartitionUpdate, skipVerify bool, logger *slog.Logger) error {
+func (p *Payload) verifyOutput(out outputFile, part *chromeos_update_engine.PartitionUpdate, skipVerify bool, logger *slog.Logger) error {
 	newInfo := part.GetNewPartitionInfo()
 	if skipVerify || len(newInfo.GetHash()) == 0 {
 		return nil
