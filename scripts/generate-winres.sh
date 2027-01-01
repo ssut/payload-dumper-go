@@ -4,7 +4,7 @@
 set -euo pipefail
 
 VERSION="${1#v}"
-IFS='.' read -r MAJOR MINOR PATCH BUILD <<< "$VERSION"
+IFS='.' read -r MAJOR MINOR PATCH BUILD <<< "${VERSION%%[-+]*}"
 MAJOR="${MAJOR:-0}"
 MINOR="${MINOR:-0}"
 PATCH="${PATCH:-0}"
